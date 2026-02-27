@@ -23,9 +23,11 @@ create table if not exists public.dishes (
   tags             text[],
   created_at       timestamp not null default now(),
   updated_at       timestamp not null default now(),
-  unique (hall_id, slug),
-  unique (hall_id, lower(name))
+  unique (hall_id, slug)
 );
+
+create unique index if not exists idx_dishes_hall_name_lower
+  on public.dishes (hall_id, lower(name));
 
 -- What a hall is serving on a specific date + meal (occurrence of a dish)
 create table if not exists public.menu_items (
@@ -183,14 +185,21 @@ create policy ratings_delete_own
   for delete to authenticated
   using (auth.uid() = user_id);
 
-<<<<<<< HEAD
 -- ----- REVIEW LIKES -----
 create policy review_likes_select_public
   on public.review_likes
   for select using (true);
 
 create policy review_likes_insert_own
-=======
+  on public.review_likes
+  for insert to authenticated
+  with check (auth.uid() = user_id);
+
+create policy review_likes_delete_own
+  on public.review_likes
+  for delete to authenticated
+  using (auth.uid() = user_id);
+
 -- ---------- USER PROFILES ----------
 -- Store searchable public profile info (duplicated from auth metadata for querying).
 create table if not exists public.user_profiles (
@@ -247,42 +256,34 @@ create policy follows_delete_owner
   for delete to authenticated
   using (auth.uid() = follower_id);
 
--- ---------- REVIEW LIKES ----------
-create table if not exists public.review_likes (
-  id uuid default gen_random_uuid() primary key,
-  rating_id integer not null references public.dish_ratings(id) on delete cascade,
-  user_id uuid not null references auth.users(id) on delete cascade default auth.uid(),
-  created_at timestamp not null default now(),
-  unique (rating_id, user_id)
+create index if not exists idx_user_follows_followed on public.user_follows (followed_id);
+
+-- ---------- HALL VISITS ----------
+-- Records when a user visits a dining hall, inferred from dish ratings.
+-- Deduplicated to one visit per (user, hall, meal, date).
+create table if not exists public.hall_visits (
+  id           integer generated always as identity primary key,
+  user_id      uuid not null references auth.users(id) on delete cascade,
+  hall_id      integer not null references public.halls(id),
+  meal         text not null check (meal in ('breakfast', 'lunch', 'dinner', 'late_night')),
+  visit_date   date not null default current_date,
+  visited_at   timestamptz not null default now(),
+  unique (user_id, hall_id, meal, visit_date)
 );
 
-alter table public.review_likes enable row level security;
+alter table public.hall_visits enable row level security;
 
-drop policy if exists likes_select_public on public.review_likes;
-drop policy if exists likes_insert_owner on public.review_likes;
-drop policy if exists likes_delete_owner on public.review_likes;
+drop policy if exists hall_visits_select_own on public.hall_visits;
+drop policy if exists hall_visits_insert_own on public.hall_visits;
 
-create policy likes_select_public
-  on public.review_likes
-  for select using (true);
+create policy hall_visits_select_own
+  on public.hall_visits
+  for select to authenticated
+  using (auth.uid() = user_id);
 
-create policy likes_insert_owner
->>>>>>> main
-  on public.review_likes
+create policy hall_visits_insert_own
+  on public.hall_visits
   for insert to authenticated
   with check (auth.uid() = user_id);
 
-<<<<<<< HEAD
-create policy review_likes_delete_own
-  on public.review_likes
-  for delete to authenticated
-  using (auth.uid() = user_id);
-=======
-create policy likes_delete_owner
-  on public.review_likes
-  for delete to authenticated
-  using (auth.uid() = user_id);
-
-create index if not exists idx_review_likes_rating on public.review_likes (rating_id);
-create index if not exists idx_user_follows_followed on public.user_follows (followed_id);
->>>>>>> main
+create index if not exists idx_hall_visits_user on public.hall_visits (user_id, visit_date desc);

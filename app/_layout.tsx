@@ -59,6 +59,8 @@ function RootStack() {
               name="social"
               options={() => ({ title: 'Social', headerBackTitleVisible: false, headerShown: true })}
             />
+            <Stack.Screen name="admin" options={{ headerShown: false }} />
+            <Stack.Screen name="search" options={{ headerShown: false }} />
           </>
         ) : (
           <>

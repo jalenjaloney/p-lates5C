@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, Modal, TextInput, Alert, ScrollView, Image, Platform } from 'react-native';
+import { View, Text, StyleSheet, Modal, TextInput, Alert, ScrollView, Image, Platform, TouchableOpacity } from 'react-native';
 import { useTheme } from '@/hooks/useTheme';
 import { tokens } from '@/constants/tokens';
 import { Button } from '../primitives/Button';
@@ -7,19 +7,24 @@ import RatingStars from '../rating-stars';
 import { supabase, hasSupabaseConfig } from '@/src/supabaseClient';
 import { UserAuth } from '@/src/context/AuthContext';
 import * as ImagePicker from 'expo-image-picker';
+import { inferMealPeriod, mealStartTime } from '@/utils/meal-period';
+
+const QUICK_TAGS = ['Underseasoned', 'Overseasoned', 'Undercooked', 'Overcooked', 'Greasy', 'Dry'] as const;
 
 type RateDishModalProps = {
   visible: boolean;
   onClose: () => void;
   dishId?: number;
+  hallId?: number;
   dishName?: string;
 };
 
-export function RateDishModal({ visible, onClose, dishId, dishName }: RateDishModalProps) {
+export function RateDishModal({ visible, onClose, dishId, hallId, dishName }: RateDishModalProps) {
   const { colors } = useTheme();
   const { session } = UserAuth();
   const [rating, setRating] = useState(3);
   const [comment, setComment] = useState('');
+  const [selectedTags, setSelectedTags] = useState<Set<string>>(new Set());
   const [imageUrl, setImageUrl] = useState('');
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [imageMimeType, setImageMimeType] = useState<string | null>(null);
@@ -27,6 +32,14 @@ export function RateDishModal({ visible, onClose, dishId, dishName }: RateDishMo
   const [submitting, setSubmitting] = useState(false);
   const [errorText, setErrorText] = useState('');
   const [statusText, setStatusText] = useState('');
+
+  const toggleTag = (tag: string) => {
+    setSelectedTags(prev => {
+      const next = new Set(prev);
+      if (next.has(tag)) next.delete(tag); else next.add(tag);
+      return next;
+    });
+  };
 
   const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
   const ALLOWED_MIME = ['image/jpeg', 'image/png', 'image/heic', 'image/heif', 'image/webp'];
@@ -146,6 +159,7 @@ export function RateDishModal({ visible, onClose, dishId, dishName }: RateDishMo
           dish_id: dishId,
           rating: clampedRating,
           comment: comment.trim() || null,
+          quick_tags: selectedTags.size > 0 ? Array.from(selectedTags) : null,
           image_url: uploadedUrl || imageUrl.trim() || null,
           rater_handle: session.user.user_metadata?.handle || null,
         },
@@ -157,9 +171,30 @@ export function RateDishModal({ visible, onClose, dishId, dishName }: RateDishMo
         return;
       }
 
+      // Record hall visit (fire-and-forget — doesn't block rating success).
+      // visited_at is the canonical meal time (e.g. 12:00 PM for lunch), not
+      // the submission timestamp. The actual submission time is stored on
+      // dish_ratings.created_at via the DB default.
+      if (hallId) {
+        const meal = inferMealPeriod();
+        supabase.from('hall_visits').upsert(
+          {
+            user_id: session.user.id,
+            hall_id: hallId,
+            meal,
+            visit_date: new Date().toISOString().split('T')[0],
+            visited_at: mealStartTime(meal),
+          },
+          { onConflict: 'user_id,hall_id,meal,visit_date', ignoreDuplicates: true }
+        ).then(({ error: visitError }) => {
+          if (visitError) console.error('Failed to record hall visit', visitError);
+        });
+      }
+
       setStatusText('Your rating has been submitted!');
       setRating(3);
       setComment('');
+      setSelectedTags(new Set());
       setImageUrl('');
       setImageUri(null);
       onClose();
@@ -192,6 +227,35 @@ export function RateDishModal({ visible, onClose, dishId, dishName }: RateDishMo
               </Text>
               <View style={styles.starsContainer}>
                 <RatingStars rating={rating} onRatingChange={setRating} interactive />
+              </View>
+            </View>
+
+            <View style={styles.tagsSection}>
+              <Text style={[styles.label, { color: colors.ink, fontFamily: tokens.font.body }]}>
+                Quick Tags (optional)
+              </Text>
+              <View style={styles.tagRow}>
+                {QUICK_TAGS.map((tag) => {
+                  const active = selectedTags.has(tag);
+                  return (
+                    <TouchableOpacity
+                      key={tag}
+                      onPress={() => toggleTag(tag)}
+                      style={[
+                        styles.tagChip,
+                        {
+                          borderColor: active ? colors.accent : colors.border,
+                          backgroundColor: active ? colors.accent : colors.surfaceAlt,
+                        },
+                      ]}
+                      activeOpacity={0.7}
+                    >
+                      <Text style={[styles.tagChipText, { color: active ? '#fff' : colors.inkSoft, fontFamily: tokens.font.mono }]}>
+                        {tag}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
             </View>
 
@@ -343,6 +407,24 @@ const styles = StyleSheet.create({
   },
   starsContainer: {
     alignItems: 'flex-start',
+  },
+  tagsSection: {
+    gap: tokens.space.sm,
+  },
+  tagRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: tokens.space.xs,
+  },
+  tagChip: {
+    paddingHorizontal: tokens.space.sm,
+    paddingVertical: 6,
+    borderRadius: tokens.radius.pill,
+    borderWidth: 1,
+  },
+  tagChipText: {
+    fontSize: tokens.fontSize.tiny,
+    letterSpacing: tokens.letterSpacing.wide,
   },
   commentSection: {
     gap: tokens.space.sm,

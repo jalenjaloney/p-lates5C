@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 
-export const proxyEnabled = Platform.OS === 'web';
+export const proxyEnabled = Platform.OS === 'web' && !__DEV__;
 
 type QueryValue = string | number | boolean | null | undefined;
 

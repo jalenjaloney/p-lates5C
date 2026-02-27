@@ -259,23 +259,34 @@ export default function HomeScreen() {
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         <View style={styles.hero}>
-          <Text
-            style={[
-              styles.heroText,
-              { color: colors.ink, fontFamily: tokens.font.displayBlack, fontSize: fittedTitleSize },
-            ]}
-            numberOfLines={1}
-          >
-            {title}
-          </Text>
-          <Text style={[styles.dateText, { color: colors.inkMuted, fontFamily: tokens.font.mono }]}>
-            {new Date().toLocaleDateString('en-US', {
-              weekday: 'long',
-              month: 'long',
-              day: 'numeric',
-              year: 'numeric',
-            }).replace(',', ' |')}
-          </Text>
+          <View style={styles.heroRow}>
+            <View style={styles.heroLeft}>
+              <Text
+                style={[
+                  styles.heroText,
+                  { color: colors.ink, fontFamily: tokens.font.displayBlack, fontSize: fittedTitleSize },
+                ]}
+                numberOfLines={1}
+              >
+                {title}
+              </Text>
+              <Text style={[styles.dateText, { color: colors.inkMuted, fontFamily: tokens.font.mono }]}>
+                {new Date().toLocaleDateString('en-US', {
+                  weekday: 'long',
+                  month: 'long',
+                  day: 'numeric',
+                  year: 'numeric',
+                }).replace(',', ' |')}
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => router.push('/search')}
+              style={styles.searchIconBtn}
+              activeOpacity={0.6}
+            >
+              <Text style={[styles.searchIconText, { color: colors.inkMuted }]}>🔍</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
         {currentOrNextMeal ? (
@@ -473,14 +484,28 @@ const styles = StyleSheet.create({
     paddingBottom: tokens.space.xl,
   },
   hero: {
-    justifyContent: 'flex-start',
     paddingTop: tokens.space.md,
     paddingHorizontal: tokens.space.lg,
+  },
+  heroRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+  },
+  heroLeft: {
+    flex: 1,
+    paddingRight: tokens.space.sm,
+  },
+  searchIconBtn: {
+    paddingTop: 4,
+    paddingLeft: tokens.space.sm,
+  },
+  searchIconText: {
+    fontSize: 22,
   },
   heroText: {
     fontSize: tokens.fontSize.display,
     letterSpacing: tokens.letterSpacing.tight,
-    maxWidth: '100%',
     flexShrink: 1,
   },
   dateText: {
