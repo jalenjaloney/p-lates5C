@@ -8,9 +8,9 @@ https://plates5c.com/
 
 ## Menu scraping sources
 
-- Pomona (Frary): `https://portal.pomona.edu/eatec/Frary.json`
-- Pomona (Oldenborg): `https://portal.pomona.edu/eatec/Oldenborg.json`
-- Pomona (Frank): `https://portal.pomona.edu/eatec/Frank.json`
+- Pomona (Frary): `https://www.pomona.edu/administration/dining/menus/frary`
+- Pomona (Oldenborg): `https://www.pomona.edu/administration/dining/menus/oldenborg`
+- Pomona (Frank): `https://www.pomona.edu/administration/dining/menus/frank`
 - Harvey Mudd (Hoch): `https://hmc.sodexomyway.com/en-us/locations/hoch-shanahan-dining-commons`
 - Scripps (Malott): `https://scripps.cafebonappetit.com/`
 - Pitzer (McConnell): `https://pitzer.cafebonappetit.com/`
