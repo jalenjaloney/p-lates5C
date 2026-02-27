@@ -17,6 +17,32 @@ import { supabase, hasSupabaseConfig } from '../../src/supabaseClient';
 import { UI } from '@/constants/ui';
 import { toTitleCase } from '@/utils/text';
 import RatingStars from '@/components/rating-stars';
+import { HALL_TO_SCHOOL } from '@/constants/school-colors';
+
+const SCHOOL_BAR_COLORS: Record<string, string> = {
+  Pomona: '#3865c8',
+  CMC: '#c62d47',
+  HarveyMudd: '#d6970b',
+  Scripps: '#49916e',
+  Pitzer: '#e3721d',
+  Other: '#9ca3af',
+};
+
+const SCHOOL_TO_HALL_LABEL: Record<string, string> = {
+  CMC: 'Collins',
+  HarveyMudd: 'Hoch',
+  Scripps: 'Malott',
+  Pitzer: 'McConnell',
+};
+
+const SCHOOL_OPTIONS = [
+  'Pomona',
+  'Claremont McKenna',
+  'Harvey Mudd',
+  'Scripps',
+  'Pitzer',
+  'Other',
+];
 
 const HANDLE_COOLDOWN_DAYS = 30;
 
@@ -81,6 +107,7 @@ export default function Profile() {
     }>
   >([]);
   const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [pomonaExpanded, setPomonaExpanded] = useState(false);
 
   const emailHandle = session?.user?.email?.split('@')[0] || 'platesuser';
   const derivedSchool = deriveSchoolFromEmail(session?.user?.email || '');
@@ -88,12 +115,39 @@ export default function Profile() {
     () => ({
       handle: session?.user?.user_metadata?.handle || `@${emailHandle}`,
       name: session?.user?.user_metadata?.full_name || 'Your Name',
-      school: derivedSchool,
+      school: session?.user?.user_metadata?.school || derivedSchool,
       bio: session?.user?.user_metadata?.bio || '',
       lastHandleChange: session?.user?.user_metadata?.last_handle_change || null,
     }),
     [emailHandle, session?.user?.user_metadata, derivedSchool],
   );
+
+  const schoolBreakdown = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const review of reviews) {
+      const school = (review.hallName && HALL_TO_SCHOOL[review.hallName]) || 'Other';
+      counts[school] = (counts[school] || 0) + 1;
+    }
+    const total = reviews.length;
+    return Object.entries(counts)
+      .sort((a, b) => b[1] - a[1])
+      .map(([school, count]) => ({
+        school,
+        count,
+        pct: total > 0 ? count / total : 0,
+      }));
+  }, [reviews]);
+
+  const hallBreakdown = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const review of reviews) {
+      if (review.hallName) counts[review.hallName] = (counts[review.hallName] || 0) + 1;
+    }
+    const total = reviews.length;
+    return Object.fromEntries(
+      Object.entries(counts).map(([hall, count]) => [hall, { count, pct: total > 0 ? count / total : 0 }])
+    );
+  }, [reviews]);
 
   useEffect(() => {
     setForm({
@@ -134,11 +188,13 @@ export default function Profile() {
     async function fetchReviews() {
       if (!session?.user?.id || !hasSupabaseConfig || !supabase) return;
       setReviewsLoading(true);
+      console.log('[profile] fetching reviews for user_id:', session.user.id);
       const { data, error: revErr } = await supabase
         .from('dish_ratings')
         .select('id, rating, comment, image_url, created_at, dishes(name, tags, halls(name))')
         .eq('user_id', session.user.id)
         .order('created_at', { ascending: false });
+      console.log('[profile] dish_ratings result:', data?.length ?? 0, 'rows, error:', revErr?.message ?? null);
       if (revErr) {
         console.error('Failed to load reviews', revErr);
         setReviews([]);
@@ -192,7 +248,7 @@ export default function Profile() {
       const payload: Record<string, string> = {
         handle: sanitizedHandle ? `@${sanitizedHandle}` : profile.handle,
         full_name: form.name,
-        school: profile.school,
+        school: form.school,
         bio: form.bio,
       };
       if (handleChanged) {
@@ -302,7 +358,31 @@ export default function Profile() {
           <Text style={styles.name}>{profile.name}</Text>
         )}
 
-        <Text style={styles.school}>{profile.school}</Text>
+        {editing ? (
+          <View style={styles.schoolPicker}>
+            {SCHOOL_OPTIONS.map((option) => (
+              <TouchableOpacity
+                key={option}
+                onPress={() => handleChange('school')(option)}
+                style={[
+                  styles.schoolChip,
+                  form.school === option && styles.schoolChipSelected,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.schoolChipText,
+                    form.school === option && styles.schoolChipTextSelected,
+                  ]}
+                >
+                  {option}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        ) : (
+          <Text style={styles.school}>{profile.school}</Text>
+        )}
 
         {editing ? (
           <TextInput
@@ -332,6 +412,10 @@ export default function Profile() {
                   <Text style={styles.countLabel}>Following</Text>
                 </TouchableOpacity>
               </Link>
+              <View style={styles.countBlock}>
+                <Text style={styles.countNumber}>{reviews.length}</Text>
+                <Text style={styles.countLabel}>Reviews</Text>
+              </View>
             </View>
 
             <View style={styles.quickLinks}>
@@ -341,6 +425,77 @@ export default function Profile() {
                   <Text style={styles.quickLinkText}>Favorites</Text>
                 </TouchableOpacity>
               </Link>
+            </View>
+
+            <View style={styles.chartSection}>
+              <Text style={styles.sectionTitle}>Reviews by School</Text>
+              {reviewsLoading ? (
+                <ActivityIndicator size="small" color={UI.colors.accent} />
+              ) : schoolBreakdown.length === 0 ? (
+                <Text style={styles.muted}>No reviews yet.</Text>
+              ) : (
+                <View style={styles.chartList}>
+                  {schoolBreakdown.flatMap(({ school, count, pct }) => {
+                    const color = SCHOOL_BAR_COLORS[school] || SCHOOL_BAR_COLORS.Other;
+                    if (school === 'Pomona') {
+                      const subHalls = ['Frary', 'Frank', 'Oldenborg']
+                        .map((hall) => ({ hall, ...(hallBreakdown[hall] || { count: 0, pct: 0 }) }))
+                        .filter((h) => h.count > 0);
+                      return [
+                        <TouchableOpacity
+                          key="Pomona"
+                          style={styles.chartRow}
+                          onPress={() => setPomonaExpanded((v) => !v)}
+                          activeOpacity={0.7}
+                        >
+                          <Text style={[styles.chartLabel, pomonaExpanded && styles.chartParentLabel]}>
+                            {pomonaExpanded ? '▾ All Dining Halls' : '▸ Pomona'}
+                          </Text>
+                          {pomonaExpanded ? (
+                            <View style={styles.chartBarTrack}>
+                              {schoolBreakdown.map(({ school: s, pct: sPct }) => (
+                                <View
+                                  key={s}
+                                  style={{ flex: sPct, backgroundColor: SCHOOL_BAR_COLORS[s] || SCHOOL_BAR_COLORS.Other }}
+                                />
+                              ))}
+                            </View>
+                          ) : (
+                            <View style={styles.chartBarTrack}>
+                              <View style={{ flex: pct, backgroundColor: color, borderRadius: 5 }} />
+                              <View style={{ flex: Math.max(1 - pct, 0) }} />
+                            </View>
+                          )}
+                          <Text style={styles.chartCount}>{pomonaExpanded ? reviews.length : count}</Text>
+                        </TouchableOpacity>,
+                        ...(!pomonaExpanded ? [] : subHalls.map(({ hall, count: hCount, pct: hPct }) => (
+                          <View key={`pomona-${hall}`} style={styles.chartRow}>
+                            <Text style={[styles.chartLabel, styles.chartParentLabel, styles.chartSubLabel, { paddingLeft: 12 }]}>{hall}</Text>
+                            <View style={styles.chartBarTrack}>
+                              <View style={{ flex: hPct, backgroundColor: color, borderRadius: 5, opacity: 0.65 }} />
+                              <View style={{ flex: Math.max(1 - hPct, 0) }} />
+                            </View>
+                            <Text style={styles.chartCount}>{hCount}</Text>
+                          </View>
+                        ))),
+                      ];
+                    }
+                    const label = pomonaExpanded
+                      ? (SCHOOL_TO_HALL_LABEL[school] || school)
+                      : (school === 'HarveyMudd' ? 'Harvey Mudd' : school);
+                    return [(
+                      <View key={school} style={styles.chartRow}>
+                        <Text style={[styles.chartLabel, pomonaExpanded && styles.chartParentLabel, pomonaExpanded && styles.chartSubLabel, pomonaExpanded ? { paddingLeft: 12 } : undefined]}>{label}</Text>
+                        <View style={styles.chartBarTrack}>
+                          <View style={{ flex: pct, backgroundColor: color, borderRadius: 5, opacity: pomonaExpanded ? 0.65 : 1 }} />
+                          <View style={{ flex: Math.max(1 - pct, 0) }} />
+                        </View>
+                        <Text style={styles.chartCount}>{count}</Text>
+                      </View>
+                    )];
+                  })}
+                </View>
+              )}
             </View>
 
             <View style={styles.reviewSection}>
@@ -607,6 +762,91 @@ const styles = StyleSheet.create({
     color: UI.colors.ink,
     fontFamily: UI.font.body,
   },
+  chartSection: {
+    marginTop: 8,
+    gap: 8,
+  },
+  chartList: {
+    gap: 10,
+  },
+  chartRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  chartLabel: {
+    fontSize: 12,
+    color: UI.colors.ink,
+    fontFamily: UI.font.mono,
+    width: 88,
+  },
+  chartBarTrack: {
+    flex: 1,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: UI.colors.surfaceMuted,
+    overflow: 'hidden',
+    flexDirection: 'row',
+  },
+  chartCount: {
+    fontSize: 12,
+    color: UI.colors.inkMuted,
+    fontFamily: UI.font.mono,
+    width: 22,
+    textAlign: 'right',
+  },
+  chartSubLabel: {
+    color: UI.colors.inkMuted,
+  },
+  chartParentLabel: {
+    width: 110,
+  },
+  visitSection: {
+    marginTop: 8,
+    gap: 8,
+  },
+  visitList: {
+    gap: 8,
+  },
+  visitRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: UI.colors.border,
+    borderRadius: 12,
+    backgroundColor: UI.colors.surface,
+  },
+  visitLeft: {
+    gap: 2,
+  },
+  visitRight: {
+    alignItems: 'flex-end',
+    gap: 2,
+  },
+  visitHall: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: UI.colors.ink,
+    fontFamily: UI.font.body,
+  },
+  visitMeal: {
+    fontSize: 12,
+    color: UI.colors.accent,
+    fontFamily: UI.font.mono,
+  },
+  visitDate: {
+    fontSize: 13,
+    color: UI.colors.inkMuted,
+    fontFamily: UI.font.mono,
+  },
+  visitTime: {
+    fontSize: 12,
+    color: UI.colors.inkMuted,
+    fontFamily: UI.font.mono,
+  },
   reviewSection: {
     marginTop: 8,
     gap: 8,
@@ -745,5 +985,32 @@ const styles = StyleSheet.create({
   },
   muted: {
     color: UI.colors.inkMuted,
+  },
+  schoolPicker: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    justifyContent: 'center',
+  },
+  schoolChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: UI.colors.border,
+    backgroundColor: UI.colors.surface,
+  },
+  schoolChipSelected: {
+    borderColor: UI.colors.ink,
+    backgroundColor: UI.colors.ink,
+  },
+  schoolChipText: {
+    fontSize: 13,
+    color: UI.colors.inkMuted,
+    fontFamily: UI.font.body,
+  },
+  schoolChipTextSelected: {
+    color: '#fff',
+    fontWeight: '600',
   },
 });

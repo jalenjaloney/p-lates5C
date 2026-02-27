@@ -28,6 +28,7 @@ type DishDetail = {
   nutrients?: string | null;
   tags?: string[] | null;
   hallName?: string | null;
+  hallId?: number | null;
 };
 
 type DishReview = {
@@ -37,6 +38,7 @@ type DishReview = {
   created_at?: string | null;
   rater_handle?: string | null;
   user_id?: string | null;
+  quick_tags?: string[] | null;
   review_likes?: Array<{ count: number }>;
 };
 
@@ -117,6 +119,7 @@ export default function DishDetailScreen() {
             nutrients: data.nutrients,
             tags: data.tags,
             hallName: data.halls?.name ?? null,
+            hallId: data.hall_id ?? null,
           });
           setRating(ratingPayload.avg ?? null);
           setRatingCount(ratingPayload.count ?? 0);
@@ -124,7 +127,7 @@ export default function DishDetailScreen() {
         } else {
           const { data, error: dishErr } = await supabase
             .from('dishes')
-            .select('id, name, description, ingredients, allergens, dietary_choices, nutrients, tags, halls(name)')
+            .select('id, hall_id, name, description, ingredients, allergens, dietary_choices, nutrients, tags, halls(name)')
             .eq('id', dishId)
             .single();
           if (dishErr) throw dishErr;
@@ -158,6 +161,7 @@ export default function DishDetailScreen() {
             nutrients: data.nutrients,
             tags: data.tags,
             hallName: data.halls?.name ?? null,
+            hallId: data.hall_id ?? null,
           });
           setRating(avg);
           setRatingCount(ratingRows?.length ?? 0);
@@ -192,7 +196,7 @@ export default function DishDetailScreen() {
     }
     const { data: revs, error: revErr } = await supabase
       .from('dish_ratings')
-      .select('id, rating, comment, created_at, rater_handle, user_id, review_likes(count)')
+      .select('id, rating, comment, created_at, rater_handle, user_id, quick_tags, review_likes(count)')
       .eq('dish_id', dishId)
       .order('created_at', { ascending: false });
     if (revErr) {
@@ -396,15 +400,32 @@ export default function DishDetailScreen() {
             </Text>
             {occurrences.length ? (
               <View style={styles.list}>
-                {occurrences.map((occ) => (
-                  <Text
-                    key={`${occ.date_served}-${occ.meal}-${occ.section ?? 'none'}-${occ.id ?? '0'}`}
-                    style={[styles.listItem, { color: colors.inkSoft, fontFamily: tokens.font.body }]}
-                  >
-                    {occ.date_served} · {occ.meal.toUpperCase()}
-                    {occ.section ? ` · ${occ.section}` : ''}
-                  </Text>
-                ))}
+                {(() => {
+                  const myReview = reviews.find((r) => r.user_id === session?.user?.id);
+                  const myReviewDate = myReview?.created_at?.split('T')[0];
+                  return occurrences.map((occ) => {
+                    const rated = myReview && myReviewDate === occ.date_served;
+                    return (
+                      <View
+                        key={`${occ.date_served}-${occ.meal}-${occ.section ?? 'none'}-${occ.id ?? '0'}`}
+                        style={styles.occurrenceRow}
+                      >
+                        <Text style={[styles.listItem, { color: colors.inkSoft, fontFamily: tokens.font.body }]}>
+                          {occ.date_served} · {occ.meal.toUpperCase()}
+                          {occ.section ? ` · ${occ.section}` : ''}
+                        </Text>
+                        {rated && (
+                          <View style={styles.occurrenceRating}>
+                            <RatingStars rating={myReview.rating} interactive={false} />
+                            <Text style={[styles.occurrenceRatingText, { color: colors.accent, fontFamily: tokens.font.mono }]}>
+                              You
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                    );
+                  });
+                })()}
               </View>
             ) : (
               <Text style={[styles.muted, { color: colors.inkMuted, fontFamily: tokens.font.body }]}>
@@ -478,6 +499,17 @@ export default function DishDetailScreen() {
                             {rev.comment}
                           </Text>
                         ) : null}
+                        {rev.quick_tags && rev.quick_tags.length > 0 && (
+                          <View style={styles.reviewTagsRow}>
+                            {rev.quick_tags.map((tag) => (
+                              <View key={tag} style={[styles.reviewTag, { backgroundColor: colors.accentMuted, borderColor: colors.accentSoft }]}>
+                                <Text style={[styles.reviewTagText, { color: colors.accent, fontFamily: tokens.font.mono }]}>
+                                  {tag}
+                                </Text>
+                              </View>
+                            ))}
+                          </View>
+                        )}
                         <TouchableOpacity
                           style={[
                             styles.likeButton,
@@ -507,6 +539,7 @@ export default function DishDetailScreen() {
               refreshReviews();
             }}
             dishId={dish.id}
+            hallId={dish.hallId ?? undefined}
             dishName={dish.name}
           />
         </View>
@@ -551,6 +584,21 @@ const styles = StyleSheet.create({
   ratingText: {
     fontSize: tokens.fontSize.caption,
   },
+  reviewTagsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: tokens.space.xs,
+  },
+  reviewTag: {
+    paddingHorizontal: tokens.space.sm,
+    paddingVertical: 3,
+    borderRadius: tokens.radius.pill,
+    borderWidth: 1,
+  },
+  reviewTagText: {
+    fontSize: tokens.fontSize.tiny,
+    letterSpacing: tokens.letterSpacing.wide,
+  },
   description: {
     fontSize: tokens.fontSize.body,
     lineHeight: tokens.fontSize.body * tokens.lineHeight.relaxed,
@@ -571,6 +619,20 @@ const styles = StyleSheet.create({
   },
   listItem: {
     fontSize: tokens.fontSize.caption,
+  },
+  occurrenceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  occurrenceRating: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  occurrenceRatingText: {
+    fontSize: tokens.fontSize.tiny,
   },
   muted: {
     fontSize: tokens.fontSize.caption,
